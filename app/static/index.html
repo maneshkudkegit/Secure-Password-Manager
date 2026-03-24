@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secure Password Manager — Strength Checker, Generator &amp; Distribution</title>
+    <meta name="description" content="Check password strength against HIBP breach data, generate cryptographically secure passwords, and distribute them securely via Slack.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        /* ── Reset & Tokens ──────────────────────────────────────────────── */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.65);
+            --bg-card-hover: rgba(17, 24, 39, 0.85);
+            --border: rgba(99, 102, 241, 0.18);
+            --border-hover: rgba(99, 102, 241, 0.45);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent: #818cf8;
+            --accent-bright: #a5b4fc;
+            --accent-glow: rgba(129, 140, 248, 0.35);
+            --success: #34d399;
+            --success-bg: rgba(52, 211, 153, 0.12);
+            --warning: #fbbf24;
+            --warning-bg: rgba(251, 191, 36, 0.12);
+            --error: #f87171;
+            --error-bg: rgba(248, 113, 113, 0.12);
+            --gradient-1: linear-gradient(135deg, #818cf8 0%, #c084fc 50%, #f472b6 100%);
+            --gradient-2: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            --radius: 16px;
+            --radius-sm: 10px;
+            --radius-xs: 6px;
+            --shadow: 0 8px 32px rgba(0,0,0,0.35);
+            --shadow-lg: 0 20px 60px rgba(0,0,0,0.5);
+            --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+            line-height: 1.6;
+        }
+
+        /* ── Animated Background ────────────────────────────────────────── */
+        .bg-gradient {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            background:
+                radial-gradient(ellipse 80% 50% at 20% 20%, rgba(99,102,241,0.12) 0%, transparent 60%),
+                radial-gradient(ellipse 60% 40% at 80% 80%, rgba(192,132,252,0.10) 0%, transparent 60%),
+                radial-gradient(ellipse 50% 50% at 50% 50%, rgba(244,114,182,0.06) 0%, transparent 60%);
+            pointer-events: none;
+        }
+
+        .orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(80px);
+            opacity: 0.4;
+            pointer-events: none;
+            z-index: 0;
+            animation: float 20s ease-in-out infinite;
+        }
+        .orb-1 { width: 400px; height: 400px; background: rgba(99,102,241,0.15); top: -100px; left: -100px; animation-delay: 0s; }
+        .orb-2 { width: 350px; height: 350px; background: rgba(192,132,252,0.12); bottom: -80px; right: -80px; animation-delay: -7s; }
+        .orb-3 { width: 250px; height: 250px; background: rgba(244,114,182,0.10); top: 40%; left: 60%; animation-delay: -14s; }
+
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(30px, -30px) scale(1.05); }
+            66% { transform: translate(-20px, 20px) scale(0.95); }
+        }
+
+        /* ── Layout ─────────────────────────────────────────────────────── */
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 40px 20px 80px;
+        }
+
+        /* ── Header ─────────────────────────────────────────────────────── */
+        .header {
+            text-align: center;
+            margin-bottom: 48px;
+            animation: fadeInDown 0.8s ease-out;
+        }
+        .header .logo {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px; height: 64px;
+            border-radius: 20px;
+            background: var(--gradient-2);
+            margin-bottom: 20px;
+            font-size: 28px;
+            box-shadow: 0 8px 30px rgba(99,102,241,0.3);
+        }
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            background: var(--gradient-1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+        }
+        .header p {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            max-width: 480px;
+            margin: 0 auto;
+        }
+
+        /* ── Card ───────────────────────────────────────────────────────── */
+        .card {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px) saturate(1.3);
+            -webkit-backdrop-filter: blur(20px) saturate(1.3);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 32px;
+            margin-bottom: 28px;
+            box-shadow: var(--shadow);
+            transition: border-color var(--transition), box-shadow var(--transition), transform var(--transition);
+            animation: fadeInUp 0.7s ease-out both;
+        }
+        .card:nth-child(2) { animation-delay: 0.1s; }
+        .card:nth-child(3) { animation-delay: 0.2s; }
+        .card:nth-child(4) { animation-delay: 0.3s; }
+        .card:hover {
+            border-color: var(--border-hover);
+            box-shadow: var(--shadow-lg);
+            transform: translateY(-2px);
+        }
+        .card-title {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+        .card-title .icon {
+            width: 36px; height: 36px;
+            border-radius: var(--radius-sm);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+        .card-desc {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            margin-bottom: 24px;
+            padding-left: 48px;
+        }
+
+        /* ── Inputs ─────────────────────────────────────────────────────── */
+        .input-group {
+            position: relative;
+            margin-bottom: 16px;
+        }
+        .input-group input[type="password"],
+        .input-group input[type="text"] {
+            width: 100%;
+            padding: 14px 48px 14px 16px;
+            background: rgba(15, 23, 42, 0.7);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.95rem;
+            transition: border-color var(--transition), box-shadow var(--transition);
+            outline: none;
+        }
+        .input-group input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+        .input-group input::placeholder {
+            color: var(--text-muted);
+        }
+        .toggle-visibility {
+            position: absolute;
+            right: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 18px;
+            padding: 4px;
+            transition: color var(--transition);
+        }
+        .toggle-visibility:hover { color: var(--accent); }
+
+        /* ── Strength Bar ───────────────────────────────────────────────── */
+        .strength-bar-track {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255,255,255,0.06);
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+        .strength-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            width: 0%;
+            transition: width 0.5s ease, background 0.5s ease;
+        }
+        .strength-label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin-bottom: 10px;
+        }
+
+        /* ── Feedback List ──────────────────────────────────────────────── */
+        .feedback {
+            list-style: none;
+            margin-top: 8px;
+        }
+        .feedback li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 0;
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+            transition: color var(--transition);
+        }
+        .feedback li .dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            transition: background var(--transition);
+        }
+        .feedback li.pass { color: var(--success); }
+        .feedback li.pass .dot { background: var(--success); }
+        .feedback li.fail { color: var(--error); }
+        .feedback li.fail .dot { background: var(--error); }
+
+        /* ── Breach Badge ───────────────────────────────────────────────── */
+        .breach-badge {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 16px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-top: 12px;
+            animation: fadeInUp 0.4s ease-out;
+        }
+        .breach-badge.safe {
+            display: flex;
+            background: var(--success-bg);
+            color: var(--success);
+            border: 1px solid rgba(52,211,153,0.2);
+        }
+        .breach-badge.breached {
+            display: flex;
+            background: var(--error-bg);
+            color: var(--error);
+            border: 1px solid rgba(248,113,113,0.2);
+        }
+        .breach-badge.error-state {
+            display: flex;
+            background: var(--warning-bg);
+            color: var(--warning);
+            border: 1px solid rgba(251,191,36,0.2);
+        }
+
+        /* ── Buttons ────────────────────────────────────────────────────── */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 24px;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all var(--transition);
+            outline: none;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: rgba(255,255,255,0);
+            transition: background var(--transition);
+        }
+        .btn:hover::after { background: rgba(255,255,255,0.06); }
+        .btn:active { transform: scale(0.97); }
+
+        .btn-primary {
+            background: var(--gradient-2);
+            color: white;
+            box-shadow: 0 4px 16px rgba(99,102,241,0.3);
+        }
+        .btn-primary:hover { box-shadow: 0 6px 24px rgba(99,102,241,0.45); }
+        .btn-primary:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-ghost {
+            background: rgba(255,255,255,0.04);
+            color: var(--text-secondary);
+            border: 1px solid var(--border);
+        }
+        .btn-ghost:hover { border-color: var(--border-hover); color: var(--text-primary); }
+
+        .btn-success {
+            background: rgba(52,211,153,0.15);
+            color: var(--success);
+            border: 1px solid rgba(52,211,153,0.25);
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 16px;
+        }
+
+        /* ── Slider ─────────────────────────────────────────────────────── */
+        .slider-group {
+            margin-bottom: 16px;
+        }
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            font-size: 0.85rem;
+        }
+        .slider-header label { color: var(--text-secondary); font-weight: 500; }
+        .slider-header .slider-value {
+            background: var(--gradient-2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            font-weight: 700;
+            font-size: 1.1rem;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255,255,255,0.06);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px; height: 22px;
+            border-radius: 50%;
+            background: var(--gradient-2);
+            cursor: pointer;
+            box-shadow: 0 2px 10px rgba(99,102,241,0.4);
+            transition: box-shadow var(--transition);
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            box-shadow: 0 4px 20px rgba(99,102,241,0.6);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 22px; height: 22px;
+            border-radius: 50%;
+            background: var(--gradient-2);
+            cursor: pointer;
+            border: none;
+        }
+
+        /* ── Toggle Switch ──────────────────────────────────────────────── */
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 0;
+        }
+        .toggle-row label { color: var(--text-secondary); font-size: 0.85rem; font-weight: 500; }
+        .toggle {
+            position: relative;
+            width: 44px; height: 24px;
+        }
+        .toggle input { opacity: 0; width: 0; height: 0; }
+        .toggle .slider {
+            position: absolute;
+            inset: 0;
+            background: rgba(255,255,255,0.08);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background var(--transition);
+        }
+        .toggle .slider::before {
+            content: '';
+            position: absolute;
+            left: 3px; top: 3px;
+            width: 18px; height: 18px;
+            border-radius: 50%;
+            background: var(--text-secondary);
+            transition: all var(--transition);
+        }
+        .toggle input:checked + .slider {
+            background: var(--gradient-2);
+        }
+        .toggle input:checked + .slider::before {
+            transform: translateX(20px);
+            background: white;
+        }
+
+        /* ── Generated Password Display ─────────────────────────────────── */
+        .password-display {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 16px;
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            margin-top: 16px;
+            font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+            font-size: 0.95rem;
+            word-break: break-all;
+            animation: fadeInUp 0.4s ease-out;
+        }
+        .password-display .pw-text { flex: 1; color: var(--accent-bright); }
+        .password-display .copy-btn {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 18px;
+            padding: 6px;
+            border-radius: var(--radius-xs);
+            transition: all var(--transition);
+        }
+        .password-display .copy-btn:hover { color: var(--accent); background: rgba(255,255,255,0.04); }
+
+        /* ── Status Messages ────────────────────────────────────────────── */
+        .status-msg {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 16px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-top: 12px;
+            animation: fadeInUp 0.4s ease-out;
+        }
+        .status-msg.success {
+            display: flex;
+            background: var(--success-bg);
+            color: var(--success);
+            border: 1px solid rgba(52,211,153,0.2);
+        }
+        .status-msg.error {
+            display: flex;
+            background: var(--error-bg);
+            color: var(--error);
+            border: 1px solid rgba(248,113,113,0.2);
+        }
+
+        /* ── Spinner ────────────────────────────────────────────────────── */
+        .spinner {
+            display: inline-block;
+            width: 16px; height: 16px;
+            border: 2px solid rgba(255,255,255,0.15);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Animations ─────────────────────────────────────────────────── */
+        @keyframes fadeInDown {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(16px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ── Responsive ─────────────────────────────────────────────────── */
+        @media (max-width: 600px) {
+            .container { padding: 24px 14px 60px; }
+            .card { padding: 24px 18px; }
+            .header h1 { font-size: 1.5rem; }
+            .btn-row { flex-direction: column; }
+            .btn { width: 100%; }
+        }
+
+        /* ── Footer ─────────────────────────────────────────────────────── */
+        .footer {
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            padding: 24px 0;
+            border-top: 1px solid var(--border);
+            margin-top: 20px;
+        }
+        .footer a { color: var(--accent); text-decoration: none; }
+        .footer a:hover { text-decoration: underline; }
+
+        /* ── Tooltip ─────────────────────────────────────────────────────── */
+        .tooltip {
+            position: absolute;
+            bottom: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-size: 0.78rem;
+            padding: 6px 12px;
+            border-radius: var(--radius-xs);
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            box-shadow: var(--shadow);
+        }
+        .tooltip.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <!-- Ambient Background -->
+    <div class="bg-gradient"></div>
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">🔐</div>
+            <h1>Secure Password Manager</h1>
+            <p>Check strength against breach databases, generate cryptographically secure passwords, and distribute them safely via Slack.</p>
+        </header>
+
+        <!-- ═════════════════════════════════════════════════════════════════ -->
+        <!-- Card 1: Password Strength Checker                                -->
+        <!-- ═════════════════════════════════════════════════════════════════ -->
+        <section class="card" id="section-checker">
+            <h2 class="card-title">
+                <span class="icon" style="background:rgba(99,102,241,0.15);color:#818cf8;">🛡️</span>
+                Password Strength Checker
+            </h2>
+            <p class="card-desc">Evaluate your password against security rules and the HIBP breach database.</p>
+
+            <div class="input-group">
+                <input type="password" id="check-password-input" placeholder="Enter a password to check…" autocomplete="off">
+                <button class="toggle-visibility" id="toggle-check-vis" title="Toggle visibility" aria-label="Toggle password visibility">👁️</button>
+            </div>
+
+            <!-- Strength Bar -->
+            <div class="strength-bar-track">
+                <div class="strength-bar-fill" id="strength-bar"></div>
+            </div>
+            <div class="strength-label" id="strength-label" style="color:var(--text-muted);">Enter a password above</div>
+
+            <!-- Criteria Feedback -->
+            <ul class="feedback" id="criteria-list">
+                <li id="crit-length"><span class="dot"></span>At least 12 characters</li>
+                <li id="crit-upper"><span class="dot"></span>Contains uppercase letter</li>
+                <li id="crit-lower"><span class="dot"></span>Contains lowercase letter</li>
+                <li id="crit-digit"><span class="dot"></span>Contains a digit</li>
+                <li id="crit-special"><span class="dot"></span>Contains special character</li>
+            </ul>
+
+            <div class="btn-row">
+                <button class="btn btn-primary" id="btn-check-breach" disabled>
+                    <span id="breach-btn-text">Check Breach Database</span>
+                    <span class="spinner" id="breach-spinner" style="display:none;"></span>
+                </button>
+            </div>
+
+            <!-- Breach Result -->
+            <div class="breach-badge" id="breach-result"></div>
+        </section>
+
+        <!-- ═════════════════════════════════════════════════════════════════ -->
+        <!-- Card 2: Password Generator                                        -->
+        <!-- ═════════════════════════════════════════════════════════════════ -->
+        <section class="card" id="section-generator">
+            <h2 class="card-title">
+                <span class="icon" style="background:rgba(192,132,252,0.15);color:#c084fc;">⚡</span>
+                Password Generator
+            </h2>
+            <p class="card-desc">Generate a cryptographically secure random password with custom rules.</p>
+
+            <div class="slider-group">
+                <div class="slider-header">
+                    <label for="length-slider">Password Length</label>
+                    <span class="slider-value" id="length-value">16</span>
+                </div>
+                <input type="range" id="length-slider" min="12" max="128" value="16">
+            </div>
+
+            <div class="toggle-row">
+                <label for="no-symbols-toggle">Exclude special characters</label>
+                <label class="toggle">
+                    <input type="checkbox" id="no-symbols-toggle">
+                    <span class="slider"></span>
+                </label>
+            </div>
+
+            <div class="btn-row">
+                <button class="btn btn-primary" id="btn-generate">
+                    <span id="gen-btn-text">Generate Password</span>
+                    <span class="spinner" id="gen-spinner" style="display:none;"></span>
+                </button>
+            </div>
+
+            <div class="password-display" id="generated-display">
+                <span class="pw-text" id="generated-password-text"></span>
+                <button class="copy-btn" id="btn-copy" title="Copy to clipboard" style="position:relative;">
+                    📋
+                    <span class="tooltip" id="copy-tooltip">Copied!</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ═════════════════════════════════════════════════════════════════ -->
+        <!-- Card 3: Slack Distribution                                        -->
+        <!-- ═════════════════════════════════════════════════════════════════ -->
+        <section class="card" id="section-slack">
+            <h2 class="card-title">
+                <span class="icon" style="background:rgba(52,211,153,0.15);color:#34d399;">📨</span>
+                Send to Slack
+            </h2>
+            <p class="card-desc">Securely send a generated password to a Slack channel via incoming webhook.</p>
+
+            <div class="input-group">
+                <input type="password" id="slack-password-input" placeholder="Password to send (or generate one above)…" autocomplete="off">
+                <button class="toggle-visibility" id="toggle-slack-vis" title="Toggle visibility" aria-label="Toggle password visibility">👁️</button>
+            </div>
+
+            <div class="btn-row">
+                <button class="btn btn-primary" id="btn-send-slack" disabled>
+                    <span id="slack-btn-text">Send to Slack</span>
+                    <span class="spinner" id="slack-spinner" style="display:none;"></span>
+                </button>
+            </div>
+
+            <div class="status-msg" id="slack-status"></div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            Passwords are <strong>never</strong> stored, cached, or logged &bull;
+            HIBP queries use <a href="https://haveibeenpwned.com/API/v3#SearchingPwnedPasswordsByRange" target="_blank" rel="noopener">k-anonymity</a> &bull;
+            Built with FastAPI
+        </footer>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <!-- JavaScript                                                         -->
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <script>
+    (function() {
+        'use strict';
+
+        /* ── DOM refs ──────────────────────────────────────────────────── */
+        const checkInput      = document.getElementById('check-password-input');
+        const toggleCheckVis  = document.getElementById('toggle-check-vis');
+        const strengthBar     = document.getElementById('strength-bar');
+        const strengthLabel   = document.getElementById('strength-label');
+        const breachBtn       = document.getElementById('btn-check-breach');
+        const breachBtnText   = document.getElementById('breach-btn-text');
+        const breachSpinner   = document.getElementById('breach-spinner');
+        const breachResult    = document.getElementById('breach-result');
+        const criteriaIds     = ['crit-length','crit-upper','crit-lower','crit-digit','crit-special'];
+
+        const lengthSlider    = document.getElementById('length-slider');
+        const lengthValue     = document.getElementById('length-value');
+        const noSymbolsToggle = document.getElementById('no-symbols-toggle');
+        const genBtn          = document.getElementById('btn-generate');
+        const genBtnText      = document.getElementById('gen-btn-text');
+        const genSpinner      = document.getElementById('gen-spinner');
+        const genDisplay      = document.getElementById('generated-display');
+        const genPwText       = document.getElementById('generated-password-text');
+        const copyBtn         = document.getElementById('btn-copy');
+        const copyTooltip     = document.getElementById('copy-tooltip');
+
+        const slackInput      = document.getElementById('slack-password-input');
+        const toggleSlackVis  = document.getElementById('toggle-slack-vis');
+        const slackBtn        = document.getElementById('btn-send-slack');
+        const slackBtnText    = document.getElementById('slack-btn-text');
+        const slackSpinner    = document.getElementById('slack-spinner');
+        const slackStatus     = document.getElementById('slack-status');
+
+        /* ── Toggle password visibility ────────────────────────────────── */
+        function makeToggle(btn, input) {
+            btn.addEventListener('click', () => {
+                const isPassword = input.type === 'password';
+                input.type = isPassword ? 'text' : 'password';
+                btn.textContent = isPassword ? '🙈' : '👁️';
+            });
+        }
+        makeToggle(toggleCheckVis, checkInput);
+        makeToggle(toggleSlackVis, slackInput);
+
+        /* ── Password Strength — live criteria check ──────────────────── */
+        const checks = [
+            { id: 'crit-length',  test: pw => pw.length >= 12 },
+            { id: 'crit-upper',   test: pw => /[A-Z]/.test(pw) },
+            { id: 'crit-lower',   test: pw => /[a-z]/.test(pw) },
+            { id: 'crit-digit',   test: pw => /\d/.test(pw) },
+            { id: 'crit-special', test: pw => /[^A-Za-z0-9]/.test(pw) },
+        ];
+
+        function updateStrength() {
+            const pw = checkInput.value;
+            if (!pw) {
+                strengthBar.style.width = '0%';
+                strengthBar.style.background = 'transparent';
+                strengthLabel.textContent = 'Enter a password above';
+                strengthLabel.style.color = 'var(--text-muted)';
+                breachBtn.disabled = true;
+                breachResult.className = 'breach-badge';
+                breachResult.textContent = '';
+                checks.forEach(c => {
+                    const el = document.getElementById(c.id);
+                    el.className = '';
+                });
+                return;
+            }
+
+            let passed = 0;
+            checks.forEach(c => {
+                const el = document.getElementById(c.id);
+                const ok = c.test(pw);
+                el.className = ok ? 'pass' : 'fail';
+                if (ok) passed++;
+            });
+
+            const pct = (passed / checks.length) * 100;
+            strengthBar.style.width = pct + '%';
+
+            if (pct <= 20) {
+                strengthBar.style.background = 'var(--error)';
+                strengthLabel.textContent = 'Very Weak';
+                strengthLabel.style.color = 'var(--error)';
+            } else if (pct <= 40) {
+                strengthBar.style.background = 'var(--error)';
+                strengthLabel.textContent = 'Weak';
+                strengthLabel.style.color = 'var(--error)';
+            } else if (pct <= 60) {
+                strengthBar.style.background = 'var(--warning)';
+                strengthLabel.textContent = 'Fair';
+                strengthLabel.style.color = 'var(--warning)';
+            } else if (pct <= 80) {
+                strengthBar.style.background = 'var(--warning)';
+                strengthLabel.textContent = 'Good';
+                strengthLabel.style.color = 'var(--warning)';
+            } else {
+                strengthBar.style.background = 'var(--success)';
+                strengthLabel.textContent = 'Strong';
+                strengthLabel.style.color = 'var(--success)';
+            }
+
+            breachBtn.disabled = passed < checks.length;
+        }
+
+        checkInput.addEventListener('input', updateStrength);
+
+        /* ── Breach Check ─────────────────────────────────────────────── */
+        breachBtn.addEventListener('click', async () => {
+            const pw = checkInput.value;
+            if (!pw) return;
+
+            breachBtn.disabled = true;
+            breachBtnText.textContent = 'Checking…';
+            breachSpinner.style.display = 'inline-block';
+            breachResult.className = 'breach-badge';
+            breachResult.textContent = '';
+
+            try {
+                const res = await fetch('/check-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password: pw }),
+                });
+                const data = await res.json();
+
+                if (data.breach) {
+                    if (data.breach.error) {
+                        breachResult.className = 'breach-badge error-state';
+                        breachResult.textContent = '⚠️ ' + data.breach.error;
+                    } else if (data.breach.breached) {
+                        breachResult.className = 'breach-badge breached';
+                        breachResult.textContent = `⛔ Found in ${data.breach.count.toLocaleString()} data breaches — do NOT use this password!`;
+                    } else {
+                        breachResult.className = 'breach-badge safe';
+                        breachResult.textContent = 'Password is safe — not found in any known data breaches.';
+                    }
+                } else if (!data.is_strong) {
+                    breachResult.className = 'breach-badge error-state';
+                    breachResult.textContent = '⚠️ Fix the strength issues above first.';
+                }
+            } catch (err) {
+                breachResult.className = 'breach-badge error-state';
+                breachResult.textContent = '⚠️ Network error — could not check breach database.';
+            } finally {
+                breachBtnText.textContent = 'Check Breach Database';
+                breachSpinner.style.display = 'none';
+                breachBtn.disabled = false;
+            }
+        });
+
+        /* ── Length Slider ─────────────────────────────────────────────── */
+        lengthSlider.addEventListener('input', () => {
+            lengthValue.textContent = lengthSlider.value;
+        });
+
+        /* ── Generate Password ────────────────────────────────────────── */
+        genBtn.addEventListener('click', async () => {
+            genBtn.disabled = true;
+            genBtnText.textContent = 'Generating…';
+            genSpinner.style.display = 'inline-block';
+
+            try {
+                const res = await fetch('/generate-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        length: parseInt(lengthSlider.value, 10),
+                        no_symbols: noSymbolsToggle.checked,
+                    }),
+                });
+                const data = await res.json();
+
+                genPwText.textContent = data.password;
+                genDisplay.style.display = 'flex';
+
+                // Auto-fill Slack input
+                slackInput.value = data.password;
+                slackBtn.disabled = false;
+            } catch (err) {
+                genPwText.textContent = 'Error generating password';
+                genDisplay.style.display = 'flex';
+            } finally {
+                genBtnText.textContent = 'Generate Password';
+                genSpinner.style.display = 'none';
+                genBtn.disabled = false;
+            }
+        });
+
+        /* ── Copy to Clipboard ────────────────────────────────────────── */
+        copyBtn.addEventListener('click', async () => {
+            const text = genPwText.textContent;
+            if (!text) return;
+            try {
+                await navigator.clipboard.writeText(text);
+                copyTooltip.classList.add('show');
+                setTimeout(() => copyTooltip.classList.remove('show'), 1500);
+            } catch {
+                // Fallback
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                copyTooltip.classList.add('show');
+                setTimeout(() => copyTooltip.classList.remove('show'), 1500);
+            }
+        });
+
+        /* ── Slack send ───────────────────────────────────────────────── */
+        slackInput.addEventListener('input', () => {
+            slackBtn.disabled = !slackInput.value.trim();
+        });
+
+        slackBtn.addEventListener('click', async () => {
+            const pw = slackInput.value.trim();
+            if (!pw) return;
+
+            slackBtn.disabled = true;
+            slackBtnText.textContent = 'Sending…';
+            slackSpinner.style.display = 'inline-block';
+            slackStatus.className = 'status-msg';
+            slackStatus.textContent = '';
+
+            try {
+                const res = await fetch('/send-to-slack', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password: pw }),
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    slackStatus.className = 'status-msg success';
+                    slackStatus.textContent = '✅ Password sent to Slack successfully!';
+                } else {
+                    slackStatus.className = 'status-msg error';
+                    slackStatus.textContent = '❌ ' + (data.error || 'Unknown error');
+                }
+            } catch (err) {
+                slackStatus.className = 'status-msg error';
+                slackStatus.textContent = '❌ Network error — could not reach server.';
+            } finally {
+                slackBtnText.textContent = 'Send to Slack';
+                slackSpinner.style.display = 'none';
+                slackBtn.disabled = false;
+            }
+        });
+
+    })();
+    </script>
+</body>
+</html>
